@@ -1,0 +1,9 @@
+*.sqlite*
+node_modules/
+*.zip
+*.log
+.env
+.env.*
+*firebase-adminsdk*.json
+*service-account*.json
+*.pem

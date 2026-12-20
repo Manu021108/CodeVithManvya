@@ -1,0 +1,22 @@
+ALTER TABLE users ADD COLUMN verified INTEGER;
+ALTER TABLE users ADD COLUMN mfa TEXT;
+ALTER TABLE users ADD COLUMN last_step INTEGER;
+ALTER TABLE users ADD COLUMN deleting INTEGER;
+ALTER TABLE sessions ADD COLUMN seen INTEGER;
+ALTER TABLE sessions ADD COLUMN auth_time INTEGER;
+ALTER TABLE sessions ADD COLUMN issuer TEXT;
+ALTER TABLE invites ADD COLUMN recipient TEXT;
+ALTER TABLE org ADD COLUMN parent INTEGER REFERENCES org(id);
+CREATE TABLE identity_config(singleton INTEGER PRIMARY KEY CHECK(singleton=1),project TEXT,mail_required INTEGER NOT NULL);
+CREATE TABLE security_events(id INTEGER PRIMARY KEY,u INTEGER REFERENCES users,o INTEGER,event TEXT NOT NULL,stamp INTEGER NOT NULL);
+CREATE INDEX security_by_user ON security_events(u,stamp DESC);
+CREATE TABLE proofs(digest TEXT PRIMARY KEY,email TEXT NOT NULL,purpose TEXT NOT NULL,expiry INTEGER NOT NULL);
+CREATE INDEX proofs_expiry ON proofs(expiry);
+CREATE TABLE enroll(u INTEGER PRIMARY KEY REFERENCES users,session TEXT,secret TEXT,expiry INTEGER);
+CREATE TABLE recovery(u INTEGER REFERENCES users,digest TEXT PRIMARY KEY);
+CREATE TABLE federated(provider TEXT,subject TEXT,u INTEGER REFERENCES users,PRIMARY KEY(provider,subject),UNIQUE(provider,u));
+CREATE TABLE throttles(bucket TEXT PRIMARY KEY,hits INTEGER,until_ms INTEGER);
+CREATE INDEX throttle_expiry ON throttles(until_ms);
+-- Sessions issued under the older security policy have no idle timestamps.
+DELETE FROM sessions;
+PRAGMA user_version=8;

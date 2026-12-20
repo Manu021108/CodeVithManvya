@@ -1,0 +1,22 @@
+| Module | Rating | Status |
+|---|---:|---|
+| Product concept and business potential | 9/10 | Strong |
+| UI/UX and branding | 5/10 | Needs improvement |
+| Authentication and authorization | 5/10 | Partial |
+| Multi-tenant architecture | 5/10 | Partial |
+| Student dashboard | 4/10 | Basic |
+| Tutor management | 4/10 | Basic |
+| Institute management | 4/10 | Basic |
+| MCQ examination engine | 7/10 | Functional |
+| Coding examination engine | 3/10 | Incomplete |
+| Online code compiler | 2/10 | Integration unverified |
+| DSA problem library | 1/10 | 25 previews |
+| Company-wise preparation | 2/10 | Basic |
+| Analytics and reporting | 4/10 | Partial |
+| Security | 3/10 | Requires hardening |
+| Database and scalability | 3/10 | SQLite-based |
+| Automated testing | 5/10 | Initial coverage |
+| Deployment infrastructure | 3/10 | Unverified |
+| Subscription and payments | 0/10 | Missing |
+| White-label functionality | 0/10 | Missing |
+| Platform super admin | 0/10 | Missing |

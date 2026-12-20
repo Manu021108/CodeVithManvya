@@ -1,0 +1,3 @@
+# Navigation
+The public page routes to sign-in, account creation and three registration choices. Invitations override workspace creation. A personal account opens Practice. Students see assessments, Practice, Coding, Results and Workspace. Staff additionally see Questions, Publish and Members. Owners manage invites, suspensions and audit activity. Direct privileged actions remain authorized on the server.
+Ctrl+K opens workspace search. Enter selects the first result and Escape closes the native dialog. The menu collapses navigation. The examination view replaces navigation until submission. Screens share the root URL and browser history is not a full page router.

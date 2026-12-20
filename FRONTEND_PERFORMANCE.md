@@ -1,0 +1,3 @@
+# Browser performance
+Local Chromium, synthetic database and loopback network. The recorded cold landing navigation in evidence/after/timing.json measured 95.5 ms navigation, 100 ms first contentful paint and 66,722 transferred resource bytes excluding the document. These are observations from one run and cannot predict public network performance.
+The interactive plot uses inline SVG. The UI uses native browser modules without new external resources. The catalog renders up to ten problem rows per page. Remaining work includes splitting the initial JS payload, avoiding complete state reloads on navigation and collecting real LCP, INP and CLS measurements.

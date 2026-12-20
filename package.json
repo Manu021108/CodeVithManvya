@@ -1,0 +1,22 @@
+{
+  "name": "codevthmanvya",
+  "private": true,
+  "version": "0.4.0",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env apps/api/server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "build:auth": "esbuild apps/web/firebase-source.js --bundle --platform=browser --format=esm --minify --outfile=apps/web/firebase-client.js"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.2.2",
+    "firebase": "13.5.1",
+    "firebase-admin": "14.7.0",
+    "nodemailer": "10.6.8",
+    "otpauth": "9.6.0",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "smtp-server": "3.22.1"
+  }
+}

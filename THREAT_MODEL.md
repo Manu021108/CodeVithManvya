@@ -1,0 +1,1 @@
+Treat browser data as hostile. Enforce loopback host and origin, random HttpOnly session tokens, hashed invitation tokens and membership checks. Escape rendered data and use CSP. Local operator controls the database and can read all tenants. Invite links are bearer secrets. No verified identity until email verification is added. Do not expose this server publicly.

@@ -1,0 +1,11 @@
+.account{padding:20px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:24px;max-width:760px}
+.account h3{margin:0}.account form{padding:12px 0;border:none}
+.account details{margin:15px 0 0}.account img{display:block;width:min(100%,220px);margin:16px auto}
+.account pre{overflow:auto;max-width:100%}.account code{overflow-wrap:anywhere}
+.account .actions{margin:16px 0}.providers,.recovery{display:flex;gap:8px;flex-wrap:wrap}
+.providers button,.recovery button{flex:1 1 140px}
+.identity [role=status]:empty{display:none}.identity [role=status]{color:var(--accent)}
+.recovery button{background:transparent;border-color:transparent;color:var(--accent)}
+#welcome input{min-width:0}
+#timeline{max-height:240px;overflow:auto}
+@media(max-width:600px){.account{padding:14px}.account details{padding:10px}.account button{max-width:100%}}

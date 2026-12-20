@@ -1,0 +1,10 @@
+ALTER TABLE sessions ADD COLUMN ref TEXT;
+ALTER TABLE sessions ADD COLUMN browser TEXT NOT NULL DEFAULT 'Unknown browser';
+ALTER TABLE invites ADD COLUMN ref TEXT;
+UPDATE sessions SET ref=lower(hex(randomblob(16)));
+UPDATE invites SET ref=lower(hex(randomblob(16)));
+CREATE UNIQUE INDEX session_ref ON sessions(ref);
+CREATE UNIQUE INDEX invite_ref ON invites(ref);
+CREATE INDEX user_expiry ON sessions(u,expires);
+CREATE INDEX org_expiry ON invites(o,expires);
+PRAGMA user_version=5;

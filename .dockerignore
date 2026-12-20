@@ -1,0 +1,12 @@
+**
+!apps/
+!apps/**
+!packages/
+!packages/database/
+!packages/database/*.sql
+!tests/
+!tests/*.test.mjs
+!scripts/
+!scripts/*.mjs
+!package.json
+!package-lock.json

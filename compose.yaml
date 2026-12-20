@@ -1,0 +1,27 @@
+name: codevthmanvya
+services:
+  web:
+    build: .
+    image: codevthmanvya:0.4.0
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3170:3170"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 128
+    mem_limit: 768m
+    cpus: 2
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  data: {}
