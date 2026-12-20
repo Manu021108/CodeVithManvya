@@ -1,3 +1,0 @@
-# Accessibility checks
-The layout suite found zero positive document overflow widths and zero form controls missing both an associated label and aria-label in the 128 sampled page/width combinations. This narrow heuristic does not verify accessible names, contrast or focus order. Chromium exercised Ctrl+K, Enter, menu visibility, button labels, focus mode and radio selections. The demo chart has a text alternative and step buttons. Exam counts, flags and saved status use text and symbols. Reduced motion disables transitions and the startup animation.
-Remaining work includes axe, keyboard-only end-to-end checks, contrast measurements for all states, a manual screen reader pass, touch testing, zoom and reflow. WCAG conformance is unverified.

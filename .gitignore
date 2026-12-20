@@ -7,3 +7,12 @@ node_modules/
 *firebase-adminsdk*.json
 *service-account*.json
 *.pem
+
+# Local documentation and audit output
+*.md
+docs/
+reports/
+evidence/
+/CONTENT_MANIFEST.json
+/CodeVthManvya.txt
+/issue.txt

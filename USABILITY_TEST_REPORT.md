@@ -1,6 +1,0 @@
-# Task-based browser verification
-Automated usability checks used disposable institutes, tutors and students. No human participants took part. This provides evidence of successful task paths only. It cannot establish discoverability, willingness to pay or ease of use for new customers.
-
-The Chromium journey passed landing demonstration controls, password visibility, instructor registration, question creation, targeted scheduling form selection, invitation issuance and cancellation, student enrolment, answer saving and recovery, exam flag recovery, score display, code focus and sizing, submission and instructor feedback, track filters, paging, saved notes and assignment creation. Personal and independent tutor setup opened their corresponding workspaces. Ctrl+K and Enter reached settings.
-
-Limitations: the browser publishes an immediate all-student assessment. Server tests separately check timing and eligibility. The exercise editor does not execute programs. Reference and execution tests use simulated judge transport. There is no independent test of billing, recovery email, verified credentials, simultaneous live proctoring or cohort setup. Next pilot should include first-time learners, instructors and administrators, recording task completion, time, misclicks and accessibility barriers.

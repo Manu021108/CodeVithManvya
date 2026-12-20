@@ -1,3 +1,0 @@
-# Responsive behavior
-The desktop sidebar switches to horizontal navigation at 1049px and a compact grid at 650px. Code and instructions stack below 1050px. On desktop the range control reallocates panel width. Focus mode hides the problem to prioritize the editor. The landing page switches to one column at 840px.
-Playwright measures document width at 320, 375, 390, 768, 1024, 1280, 1440 and 1920 pixels. Screenshots use 390, 768 and 1440 pixels at 840px height in two themes. The landing decoration originally exceeded the 320px viewport by 1px. Reducing its inset removed that overflow. Long code lines intentionally scroll inside the source editor.

@@ -1,6 +1,0 @@
-# Redesign status
-Implemented directly in the workspace. No database migration or authentication protocol changed. Two additional public static resources and the social SVG are served through the existing file allowlist.
-The landing page includes a working prefix-sum walkthrough, role selection and an honest preview FAQ. The dashboard uses current account data and links to a next action. Practice supports resume, topic suggestions, sorting and pagination. Assessment Studio shows audience and selection counts. Exam flags persist across reloads in the same browser tab. The code editor adds line numbers, cursor location, resizing and focus controls. The existing submission and grading contracts are preserved.
-
-39 TAP tests passed. Chromium completed the extended task flows. The browser reports, audit, design documentation and scorecard are in this directory.
-Outstanding: full Monaco and live execution, email delivery and verified identity, enterprise branding and administration, real-time proctoring, skill passport, paid subscriptions, external accessibility audit, deployment verification and human usability validation. Those capabilities are not simulated. The UI release score is provisional and below target.

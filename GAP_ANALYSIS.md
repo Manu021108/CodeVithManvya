@@ -1,3 +1,0 @@
-# Gaps
-The v0.3 service is a private Windows evaluation build. A login required institutional ownership or an invitation. No independent learner account, catalog or revision history existed. The manual coding workflow can support assigning exercises, but cannot certify mastery. Distinguish self-report from judge verdicts. A private database and one trusted worker do not satisfy the production tenancy or scaling requirements.
-Release requires five verified languages, human content review, external identity and payment tests, tenant isolation testing on the target database, authenticated monitoring, independent execution infrastructure and staging trials.
