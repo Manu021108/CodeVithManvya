@@ -1,4 +1,4 @@
-﻿import {setTimeout as wait} from 'node:timers/promises'
+import {setTimeout as wait} from 'node:timers/promises'
 const encode=s=>Buffer.from(s,'utf8').toString('base64')
 export function judgeClient(config,transport=fetch){
  const endpoint=new URL(config.JUDGE_URL)
@@ -13,7 +13,7 @@ export function judgeClient(config,transport=fetch){
   if(!response.ok)throw Error('Judge request failed')
   return response.json()
  }
- return async(language,source,example)=>{
+ return async(language,source,example,detailed=false)=>{
   const language_id=languages[language]
   if(!Number.isInteger(language_id)||language_id<1)throw Error('Language not configured')
   const {token}=await call('/submissions?base64_encoded=true&wait=false',{
@@ -23,7 +23,14 @@ export function judgeClient(config,transport=fetch){
   if(!/^[a-zA-Z0-9-]{1,100}$/.test(token||''))throw Error('Invalid receipt')
   for(let i=0;i<18;i++){
    const result=await call('/submissions/'+token+'?fields=status_id')
-   if(result.status_id===3)return true
+   if(result.status_id===3)return detailed?'Accepted':true
+   if(detailed){
+    if(result.status_id===4)return 'Wrong answer'
+    if(result.status_id===5)return 'Time limit exceeded'
+    if(result.status_id===6)return 'Compilation error'
+    if([7,8,9,10,11,12].includes(result.status_id))return 'Runtime error'
+    if(result.status_id===14)throw Error('Judge rejected program')
+   }
    if([4,5,6,7,8,9,10,11,12,14].includes(result.status_id))return false
    if(![1,2].includes(result.status_id))throw Error('Judge unavailable')
    await wait(800)
@@ -38,8 +45,8 @@ export async function processNext(db,judge,reference=false){
  const now=Date.now()
  db.prepare(`UPDATE ${table} SET state='failed' WHERE state='running' AND updated<? AND tries>=3`).run(now-180000)
  const job=db.prepare(`UPDATE ${table} SET state='running',tries=tries+1,updated=?
- WHERE rowid=(SELECT rowid FROM ${table} WHERE (state='queued' AND updated<=?) OR (state='running' AND updated<? AND tries<3)
- ORDER BY updated LIMIT 1) RETURNING *`).get(now,now,now-180000)
+ WHERE ${db.postgres?"ctid":"rowid"}=(SELECT ${db.postgres?"ctid":"rowid"} FROM ${table} WHERE (state='queued' AND updated<=?) OR (state='running' AND updated<? AND tries<3)
+ ORDER BY updated LIMIT 1 ${db.postgres?"FOR UPDATE SKIP LOCKED":""}) RETURNING *`).get(now,now,now-180000)
  if(!job)return false
  const keys=reference?[job.task]:[job.task,job.student]
  const match=[...keys,job.tries]

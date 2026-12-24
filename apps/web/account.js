@@ -38,15 +38,34 @@ export function accessForm(f,register,request,refresh){
    const data=fields(f)
    const result=await provider(register&&!method&&!created?'register':'login',data,method)
    if(result.message){
-    status(f,result.message+' After verification, use this form again.')
+    status(f,result.message+(register?' Click Finish registration once verified.':' Sign in once verified.'))
     if(register){created=true;send.textContent='Finish registration'}
     return
    }
    await request('firebase-login',{...result,kind:data.kind||'Personal',org:data.org,invite:data.invite,legacy:data.legacy,factor:data.factor})
    await refresh()
   }
-  f.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await login()}finally{send.disabled=false}}
-  for(const b of f.querySelectorAll('[data-provider]'))b.onclick=()=>login(b.dataset.provider)
+  const resend=document.createElement('button')
+  resend.type='button'
+  resend.textContent='Resend verification email'
+  send.after(resend)
+  const buttons=[send,resend,...f.querySelectorAll('[data-provider]')]
+  async function run(task){
+   if(send.disabled)return
+   buttons.forEach(b=>b.disabled=true)
+   status(f,'')
+   document.querySelector('#error').textContent=''
+   try{await task()}catch(err){status(f,err.message)}
+   finally{buttons.forEach(b=>b.disabled=false)}
+  }
+  resend.onclick=()=>run(async()=>{
+   if(!f.elements.email.reportValidity()||!f.elements.pass.reportValidity())return
+   const result=await provider('resend',fields(f))
+   if(register){created=true;send.textContent='Finish registration'}
+   status(f,result.message+(register?' Click Finish registration once verified.':' Sign in once verified.'))
+  })
+  f.onsubmit=e=>{e.preventDefault();return run(()=>login())}
+  for(const b of f.querySelectorAll('[data-provider]'))b.onclick=()=>run(()=>login(b.dataset.provider))
  }
  if(!register&&(firebase||emailEnabled)){
   f.insertAdjacentHTML('beforeend','<div class="recovery"><button type="button" id="forgot">Forgot password?</button><button type="button" id="restore">Cancel account deletion</button></div>')
@@ -99,7 +118,7 @@ export function securitySettings(box,state,request,refresh){
   reset.onclick=async()=>{reset.textContent=(await provider('forgot',{email:state.email})).message}
   section.append(reset)
  }
- if(state.role==='Owner'&&['Tutor','Institute'].includes(state.orgs.find(x=>x.id===state.o).kind)){
+ if((state.role==='Owner'||state.platform)&&['Tutor','Institute'].includes(state.orgs.find(x=>x.id===state.o).kind)){
   section.insertAdjacentHTML('beforeend','<form id="batch"><h3>New private batch</h3><p>Each batch has separate members, tests and reports. Invite members after creating it.</p><label>Batch name<input required maxlength="60" name="batchName"></label><button>Create and switch</button></form>')
   section.querySelector('#batch').onsubmit=async e=>{e.preventDefault();await request('batch',{name:e.target.elements.batchName.value});await refresh()}
  }

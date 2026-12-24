@@ -1,0 +1,39 @@
+﻿.console{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.consoleHero,.consoleTools,.orgRow,.orgName,.orgActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.consoleHero,.orgRow{justify-content:space-between}
+.consoleHero{background:radial-gradient(ellipse at 95% 0,#175e69,transparent 65%),linear-gradient(120deg,#101f40,#142d46);border-radius:20px;padding:clamp(20px,4vw,38px);color:white}
+.consoleHero>div{flex:1 1 310px}
+.consoleHero small{letter-spacing:.15em;color:#79ebd4}
+.consoleHero h3{font-size:clamp(24px,3vw,36px);letter-spacing:-.035em;margin:6px 0;color:white}
+.consoleHero p{color:#c5d8e7;margin:0;max-width:54ch}
+.consoleStats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.consoleStats>div,.consoleList{border-radius:15px;border:1px solid var(--line);background:var(--card)}
+.consoleStats>div{padding:clamp(12px,2vw,24px);border-top:3px solid #5ecfbe}
+.consoleStats>div:nth-child(2){border-top-color:#769cf1}
+.consoleStats>div:last-child{border-top-color:#be9af4}
+.consoleStats strong{display:block;font-size:clamp(22px,3vw,34px)}
+.console span{font-size:14px;color:var(--muted);display:block}
+.consoleTools input[type=search]{flex:1 1 180px;margin:0}
+.consoleList{overflow:auto}
+.orgRow{padding:20px}
+.orgRow+.orgRow{border-top:1px solid var(--line)}
+.orgName{flex:1 1 200px;flex-wrap:nowrap;overflow-wrap:anywhere}
+.orgName b{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent);border-radius:12px;padding:11px}
+.orgActions{gap:6px}
+.orgActions button{padding:8px 10px}
+.console table{width:100%;border-collapse:collapse;text-align:left}
+.console th,.console td{padding:15px;border-bottom:1px solid var(--line);white-space:nowrap}
+.console .recent{color:var(--accent)}
+@media(max-width:560px){.consoleStats{gap:5px}.consoleStats>div{padding:9px}.consoleStats span{font-size:12px;min-height:38px}.orgRow{padding:12px}}
+.collegePulse progress{display:block;width:100%;margin:5px 0;accent-color:var(--accent)}
+.orgRow .orgActions{width:100%;border-top:1px solid var(--line);padding-top:12px}
+.orgActions button:nth-child(2){color:var(--accent)}
+form.taskBuilder{max-width:920px;margin:0 auto}
+.taskBuilder small{display:block;letter-spacing:.1em;color:var(--accent);margin-top:25px;font-weight:700}
+.taskBuilder .row button,.taskBuilder .row select{width:auto;margin:0}
+.taskBuilder fieldset,.caseResult{margin:14px 0;padding:16px;border:1px solid var(--line);background:var(--bg);border-radius:12px}
+.taskBuilder textarea,.caseResult pre,#programInput{font:14px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.taskBuilder fieldset textarea{background:var(--card)}
+.caseResult strong{color:var(--accent)}
+#work{min-width:0}
+#work .caseResult pre,.split article details pre{overflow:auto;max-height:240px}

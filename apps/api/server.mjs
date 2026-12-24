@@ -1,15 +1,21 @@
+import {startCollegeJudge,trial,validateTests} from '../execution-orchestrator/college.mjs'
+import {rules,paper,roster} from './exams.mjs'
+import {directory,engagement,isPlatformAdmin} from './management.mjs'
 import {createServer} from 'node:http'
+import {submissions,startJudge,localCase} from '../execution-orchestrator/submissions.mjs'
+import {runPractice} from '../execution-orchestrator/practice.mjs'
 import {catalog} from './catalog.mjs'
-import {DatabaseSync} from 'node:sqlite'
+import {openDatabase} from '../api/database.mjs'
 import {randomBytes} from 'node:crypto'
 import {address,token as random,digest as hash,security,publicOrigin,notify,permissions,emailEnabled,mfaAvailable} from './security.mjs'
 import {firebase,checkIdentity,validSession,removeIdentity,revokeIdentity} from './firebase.mjs'
 import {readFileSync} from 'node:fs'
-const db=new DatabaseSync(process.env.DB||'local.sqlite')
+const db=openDatabase()
 const one=(q,...a)=>db.prepare(q).get(...a), all=(q,...a)=>db.prepare(q).all(...a)
 const run=(q,...a)=>db.prepare(q).run(...a).lastInsertRowid
 const file=p=>readFileSync(new URL(p,import.meta.url))
 if(process.env.NODE_ENV==='production')throw Error('Local evaluation only')
+if(!db.postgres){
 db.exec('PRAGMA foreign_keys=ON;PRAGMA busy_timeout=5000')
 if(!one('PRAGMA user_version').user_version)db.exec('BEGIN;'+file('../../packages/database/001.sql')+'COMMIT;')
 if(one('PRAGMA user_version').user_version===1)db.exec('BEGIN;'+file('../../packages/database/002.sql')+'COMMIT;')
@@ -19,15 +25,45 @@ if(one('PRAGMA user_version').user_version===4)db.exec('BEGIN;'+file('../../pack
 if(one('PRAGMA user_version').user_version===5)db.exec('BEGIN;'+file('../../packages/database/006.sql')+'COMMIT;')
 if(one('PRAGMA user_version').user_version===6)db.exec('BEGIN;'+file('../../packages/database/007.sql')+'COMMIT;')
 if(one('PRAGMA user_version').user_version===7)db.exec('BEGIN;'+file('../../packages/database/008.sql')+'COMMIT;')
-if(one('PRAGMA user_version').user_version!==8)throw Error('Unsupported schema')
-const judging=process.env.ENABLE_JUDGING==='yes'
+}
+try{
+ if(one('PRAGMA user_version').user_version!==8)throw Error('Unsupported schema')
+}catch(err){
+ if(err.code!=='EADDRINUSE'||!process.env.PGLITE_DIR||process.env.DATABASE_URL)throw err
+ // The embedded database permits a single owner. Never retry with a different data directory.
+ const first=Number(process.env.PORT||3170)
+ const count=process.env.PORT||process.env.CONTAINER_MODE==='1'?1:10
+ const matches=await Promise.all(Array.from({length:count},async (_,i)=>{
+  const url='http://127.0.0.1:'+(first+i)
+  const opts={signal:AbortSignal.timeout(2000),redirect:'error'}
+  try{
+   const health=await fetch(url+'/healthz',opts)
+   if(!health.ok||(await health.json()).status!=='ok')return
+   const home=await fetch(url,opts)
+   if(home.ok&&(await home.text()).includes('<title>CodeVthManvya</title>'))return url
+  }catch{/* No healthy application on this port. */}
+ }))
+ const urls=matches.filter(Boolean)
+ if(urls.length)console.log('Local database already in use. CodeVthManvya is running at '+urls.join(', '))
+ else console.error('Another process has the local database open. Wait for startup or maintenance to finish, then try again.')
+ process.exit(urls.length?0:1)
+}
+const backend=process.env.PRACTICE_JUDGE||'local'
+if(!['local','remote','off'].includes(backend))throw Error('Unknown practice judge')
+for(const sql of file('../../packages/database/practice-judge.sql').toString().split(';'))if(sql.trim())db.exec(sql)
+db.exec('CREATE TABLE IF NOT EXISTS exam_settings(e BIGINT PRIMARY KEY REFERENCES exams(id) ON DELETE CASCADE, config TEXT NOT NULL)')
+const queue=submissions(db)
+const localCollege=process.env.COLLEGE_JUDGE==='local'&&process.env.CONTAINER_MODE!=='1'
+const managed=!!process.env.PLATFORM_ADMIN_EMAIL&&!!(firebase||emailEnabled)
+const judging=localCollege||process.env.ENABLE_JUDGING==='yes'
+db.exec('CREATE TABLE IF NOT EXISTS coding_windows(task BIGINT PRIMARY KEY REFERENCES challenges(id) ON DELETE CASCADE, opens BIGINT, closes BIGINT)')
 const sec=security({db,one,run,all})
 const issuer=firebase?.projectId||'local'
 const config=one('SELECT * FROM identity_config WHERE singleton=1')
 if(config?.project&&config.project!==firebase?.projectId)throw Error('Restore the configured Firebase project. Refusing an identity downgrade.')
 if(config?.mail_required&&!emailEnabled&&!firebase)throw Error('Restore SMTP before continuing.')
 if(!mfaAvailable&&one('SELECT 1 FROM users WHERE mfa IS NOT NULL'))throw Error('Restore MFA_KEY before starting.')
-if(!config||firebase||emailEnabled)run('INSERT OR REPLACE INTO identity_config VALUES(1,?,?)',firebase?.projectId??null,+emailEnabled)
+if(!config||firebase||emailEnabled)run('INSERT INTO identity_config VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET project=excluded.project,mail_required=excluded.mail_required',firebase?.projectId??null,+emailEnabled)
 const cookieName=publicOrigin?'__Host-cv':'cv'
 function cookie(t,seconds){
  return cookieName+'='+t+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+seconds+(publicOrigin?'; Secure':'')
@@ -72,7 +108,8 @@ function api(action,b,token,res,auth,agent=''){
    run('DELETE FROM invites WHERE token=?',i.token)
    return i.o
   }
-  const kind=b.kind??'Institute'
+  const kind=b.kind??(managed?'Personal':'Institute')
+  check(!managed||kind==='Personal'||action==='provision','Ask your platform administrator for an institution invitation.')
   check(['Personal','Tutor','Institute'].includes(kind))
   const o=run('INSERT INTO org(name,kind) VALUES(?,?)',kind==='Personal'?'My practice':str(b.org,60),kind)
   run('INSERT INTO member(o,u,role) VALUES(?,?,?)',o,u,kind==='Personal'?'Student':'Owner')
@@ -91,7 +128,8 @@ function api(action,b,token,res,auth,agent=''){
     const current=one('SELECT * FROM users WHERE id=? AND pass=? AND deleting IS NULL',u,user.pass)
     check(current)
     sec.factor(current,b.factor)
-    o=one('SELECT o FROM member WHERE u=? AND suspended=0 ORDER BY o LIMIT 1',u)?.o
+    o=b.invite?join(u):one("SELECT o FROM member JOIN org ON id=o WHERE u=? AND suspended=0 ORDER BY CASE WHEN kind='Personal' THEN 1 ELSE 0 END,o LIMIT 1",u)?.o
+    if(isPlatformAdmin(current)&&!b.invite)o=one("SELECT o FROM member JOIN org ON id=o WHERE u=? AND suspended=0 AND kind='Personal' LIMIT 1",u)?.o||o
     check(o,'Account access suspended')
    }
    if(!linked){
@@ -113,11 +151,16 @@ function api(action,b,token,res,auth,agent=''){
   }
   return sec.authorize(action,b,auth,sid,session)
  }
- const me=one('SELECT u,o,role,email,verified,mfa IS NOT NULL AS hasMfa FROM sessions JOIN member USING(u,o) JOIN users ON users.id=u WHERE token=? AND issuer=? AND expires>? AND seen>? AND suspended=0 AND deleting IS NULL AND (? OR verified IS NOT NULL)',sid,issuer,now,now-1800000,+(!emailEnabled&&!firebase))
+ const me=one('SELECT u,o,role,email,verified,CAST(mfa IS NOT NULL AS INTEGER) AS "hasMfa" FROM sessions JOIN member USING(u,o) JOIN users ON users.id=u WHERE token=? AND issuer=? AND expires>? AND seen>? AND suspended=0 AND deleting IS NULL AND (?=1 OR verified IS NOT NULL)',sid,issuer,now,now-1800000,+(!emailEnabled&&!firebase))
  if(!me){res.statusCode=401;return {error:'Please sign in'}}
+ me.platform=isPlatformAdmin(me)
+ if(me.role==='Platform')check(me.platform)
+ if(me.platform&&me.role!=='Owner'&&one("SELECT 1 FROM org WHERE id=? AND kind IN ('Institute','Tutor','Batch')",me.o)){
+  me.role='Administrator'
+ }
  const {o,u,role}=me
  check(Object.hasOwn(permissions,role))
- const can=p=>permissions[role].includes(p),staff=can('author')
+ const can=p=>permissions[role].includes(p)||(me.platform&&role==='Administrator'&&['admins','batch'].includes(p)),staff=can('author')
  run('UPDATE sessions SET seen=? WHERE token=?',now,sid)
  const log=event=>run('INSERT INTO audit VALUES(?,?,?,?)',o,u,event,now)
  if(action==='logout'||action==='signout'){
@@ -133,8 +176,42 @@ function api(action,b,token,res,auth,agent=''){
   return session(u,b.id)
  }
  check(b.workspace===o||action==='state','Workspace changed. Reload.')
+ if(action==='directory'){
+  check(me.platform)
+  return directory(all)
+ }
+ if(action==='provision'){
+  check(!b.invite&&me.platform&&['Institute','Tutor'].includes(b.kind))
+  const name=str(b.org,60)
+  check(!one('SELECT id FROM org WHERE lower(name)=lower(?) AND kind=?',name,b.kind),'This workspace name is already in use')
+  const id=join(u)
+  run('INSERT INTO audit VALUES(?,?,?,?)',id,u,'Created workspace',now)
+  const result=session(u,id)
+  if(b.recipient){
+   check(firebase||emailEnabled,'Verified email is required for administrator invitations')
+   const recipient=address(b.recipient)
+   check(recipient!==me.email,'Use the college administrator email')
+   const code=random(),ref=randomBytes(16).toString('hex')
+   run('INSERT INTO invites(token,o,role,expires,ref,recipient) VALUES(?,?,?,?,?,?)',hash(code),id,'Administrator',now+86400000,ref,recipient)
+   run('INSERT INTO audit VALUES(?,?,?,?)',id,u,'Invited college administrator',now)
+   return {code,recipient,ref}
+  }
+  return result
+ }
+ if(action==='manage'){
+  check(me.platform&&Number.isInteger(b.id)&&one("SELECT id FROM org WHERE id=? AND kind IN ('Institute','Tutor','Batch')",b.id))
+  run("INSERT INTO member(o,u,role) VALUES(?,?,'Platform') ON CONFLICT(o,u) DO NOTHING",b.id,u)
+  check(one('SELECT 1 FROM member WHERE o=? AND u=? AND suspended=0',b.id,u))
+  run('INSERT INTO audit VALUES(?,?,?,?)',b.id,u,'Opened platform console',now)
+  return session(u,b.id)
+ }
+ if(action==='engagement'){
+  check(staff)
+  return engagement(all,o)
+ }
  if(action==='mfa-confirm')return sec.activate(u,o,sid,b,session)
  if(action==='transfer'){
+  check(role==='Owner')
   check(can('admins')&&Number.isInteger(b.user)&&b.user!==u)
   check(one("SELECT 1 FROM member WHERE o=? AND u=? AND role='Administrator' AND suspended=0",o,b.user),'Select an active administrator')
   check(one('SELECT 1 FROM sessions WHERE token=? AND auth_time>?',sid,Math.floor(now/1000)-300),'Sign in again before transferring ownership')
@@ -156,10 +233,24 @@ function api(action,b,token,res,auth,agent=''){
  if(action==='library'){
   return {items:catalog.map(({solve,oracle,...item})=>item),history:all('SELECT slug,star,stage,updated FROM practice WHERE o=? AND u=?',o,u)}
  }
+ if(action==='practice-submit'){
+  check(backend==='remote'?!!process.env.DATABASE_URL:backend==='local'&&!container,'Practice judge unavailable. Check the configured backend.')
+  sec.throttle('practice-submit',String(u),6,60000)
+  return queue.submit(o,u,b,backend)
+ }
+ if(action==='practice-status'){
+  check(typeof b.id==='string'&&b.id.length<=100)
+  return {latest:queue.status(o,u,b.id)}
+ }
+ if(action==='practice-run'){
+  check(!container,'Run the app with npm start and Docker Desktop for practice compilation.')
+  sec.throttle('practice-run',String(u),20,60000)
+  return {run:true}
+ }
  if(action==='exercise'||action==='study'){
   check(catalog.some(x=>x.id===b.id))
   const previous=one('SELECT * FROM practice WHERE o=? AND u=? AND slug=?',o,u,b.id)
-  if(action==='exercise')return previous||{source:'',notes:'',star:0,stage:'New',revision:0}
+  if(action==='exercise')return {...(previous||{source:'',notes:'',star:0,stage:'New',revision:0}),latest:queue.status(o,u,b.id),judge:container&&backend==='local'?'off':backend}
   check((previous?.revision??0)===b.revision,'Newer draft exists. Copy your edits before reopening.')
   check(typeof b.source==='string'&&b.source.length<=24000&&typeof b.notes==='string'&&b.notes.length<=3000)
   check(['Studying','Review','Practised'].includes(b.stage)&&typeof b.star==='boolean')
@@ -169,7 +260,7 @@ function api(action,b,token,res,auth,agent=''){
   return {revision:b.revision+1}
  }
  if(action==='sessions'){
-  return all('SELECT ref,browser,name,expires,token=? AS current FROM sessions JOIN org ON org.id=o WHERE u=? AND expires>? AND seen>? AND issuer=? ORDER BY current DESC,expires DESC',sid,u,now,now-1800000,issuer)
+  return all('SELECT ref,browser,name,expires,CAST(token=? AS INTEGER) AS current FROM sessions JOIN org ON org.id=o WHERE u=? AND expires>? AND seen>? AND issuer=? ORDER BY current DESC,expires DESC',sid,u,now,now-1800000,issuer)
  }
  if(action==='revoke-session'){
   const result=db.prepare('DELETE FROM sessions WHERE u=? AND ref=? AND token<>? AND expires>?').run(u,str(b.ref,32),sid,now)
@@ -178,18 +269,18 @@ function api(action,b,token,res,auth,agent=''){
  }
  if(action==='invitations'){
   check(can('members'))
-  return all('SELECT ref,role,expires FROM invites WHERE o=? AND expires>? AND (? OR role<>?) ORDER BY expires DESC',o,now,+can('admins'),'Administrator')
+  return all('SELECT ref,role,expires'+(managed?',recipient':'')+' FROM invites WHERE o=? AND expires>? AND (?=1 OR role<>?) ORDER BY expires DESC',o,now,+can('admins'),'Administrator')
  }
  if(action==='revoke-invite'){
   check(can('members'))
-  const result=db.prepare('DELETE FROM invites WHERE o=? AND ref=? AND expires>? AND (? OR role<>?)').run(o,str(b.ref,32),now,+can('admins'),'Administrator')
+  const result=db.prepare('DELETE FROM invites WHERE o=? AND ref=? AND expires>? AND (?=1 OR role<>?)').run(o,str(b.ref,32),now,+can('admins'),'Administrator')
   check(result.changes===1,'Invitation unavailable. Refresh the list.')
   log('Revoked invitation '+b.ref.slice(0,8))
   return {}
  }
  if(action==='access'){
   check(can('members')&&(can('admins')||one("SELECT 1 FROM member WHERE u=? AND o=? AND role IN ('Trainer','Student')",b.user,o))&&Number.isInteger(b.user)&&typeof b.suspended==='boolean')
-  const changed=db.prepare("UPDATE member SET suspended=? WHERE u=? AND o=? AND role!='Owner' AND suspended!=?").run(+b.suspended,b.user,o,+b.suspended)
+  const changed=db.prepare("UPDATE member SET suspended=? WHERE u=? AND o=? AND role NOT IN ('Owner','Platform') AND suspended!=?").run(+b.suspended,b.user,o,+b.suspended)
   check(changed.changes)
   run('DELETE FROM sessions WHERE o=? AND u=?',o,b.user)
   log((b.suspended?'Suspended':'Restored')+' member #'+b.user)
@@ -198,6 +289,21 @@ function api(action,b,token,res,auth,agent=''){
  if(action==='audit'){
   check(can('audit'))
   return all('SELECT email,event,stamp FROM audit JOIN users ON users.id=u WHERE o=? ORDER BY stamp DESC LIMIT 100',o)
+ }
+ if(action==='invite-students'){
+  check(can('members')&&(firebase||emailEnabled))
+  check(Array.isArray(b.emails)&&b.emails.length&&b.emails.length<=100,'Enter 1 to 100 student emails.')
+  const recipients=new Set(b.emails.map(value=>address(value)))
+  const roster=new Set(all('SELECT email FROM member JOIN users ON users.id=member.u WHERE member.o=?',o).map(row=>row.email))
+  const invitations=[]
+  for(const recipient of recipients){
+   if(roster.has(recipient)){invitations.push({recipient,existing:true});continue}
+   const code=random(),ref=randomBytes(16).toString('hex')
+   run('INSERT INTO invites(token,o,role,expires,ref,recipient) VALUES(?,?,?,?,?,?)',hash(code),o,'Student',now+86400000,ref,recipient)
+   invitations.push({recipient,code,ref})
+  }
+  log('Created '+invitations.filter(x=>x.code).length+' student invitations')
+  return invitations
  }
  if(action==='invite'){
   check(can('members')&&(['Trainer','Student'].includes(b.role)||can('admins')&&b.role==='Administrator'))
@@ -228,7 +334,9 @@ function api(action,b,token,res,auth,agent=''){
    check(Array.isArray(b.students)&&b.students.length&&b.students.length<=500,'Choose 1 to 500 students')
    for(const student of b.students)check(Number.isInteger(student)&&one("SELECT 1 FROM member WHERE o=? AND u=? AND role='Student' AND suspended=0",o,student),'Select active students in this workspace')
   }
-  run('INSERT INTO exams(o,title,minutes,ids,opens,closes,audience) VALUES(?,?,?,?,?,?,?)',o,str(b.title),b.minutes,JSON.stringify(b.ids),opens,closes,b.students?JSON.stringify(b.students):null)
+  const settings=rules(b,check)
+  const examId=run('INSERT INTO exams(o,title,minutes,ids,opens,closes,audience) VALUES(?,?,?,?,?,?,?)',o,str(b.title),b.minutes,JSON.stringify(b.ids),opens,closes,b.students?JSON.stringify(b.students):null)
+  run('INSERT INTO exam_settings(e,config) VALUES(?,?)',examId,JSON.stringify(settings))
   log('Published assessment');return {}
  }
  function finish(a,ids){
@@ -244,16 +352,33 @@ function api(action,b,token,res,auth,agent=''){
    tests:judging?[{input:'8 -3 2',output:'7'},{input:'-5 5',output:'0'},{input:'-9 -2',output:'-11'}]:undefined
   }
  }
+ if(action==='trial'){
+  check(localCollege,'Local compiler unavailable')
+  sec.throttle('college-run',String(u),15,60000)
+  check(typeof b.source==='string'&&b.source.trim()&&b.source.length<=24000,'Enter up to 24,000 characters of code.')
+  if(b.mode==='verify'){
+   check(staff)
+   return {language:b.language,source:b.source,tests:validateTests(b.tests,check)}
+  }
+  const task=one('SELECT language,opens,closes,cases FROM challenges LEFT JOIN coding_windows w ON w.task=id LEFT JOIN checks c ON c.task=id WHERE id=? AND o=?',b.id,o)
+  check(task&&(staff||(!task.opens||now>=task.opens)&&(!task.closes||now<task.closes)))
+  check(b.mode==='samples'||b.mode==='custom'&&typeof b.input==='string'&&b.input.length<=4000)
+  const tests=b.mode==='custom'?[{input:b.input}]:JSON.parse(task.cases||'[]').filter(t=>t.sample)
+  check(tests.length,'No public cases. Use custom input.')
+  return {language:task.language,source:b.source,tests}
+ }
  if(action==='challenge'){
   check(staff&&['Python','JavaScript','Java','C','C++'].includes(b.language))
   check(typeof b.starter==='string'&&b.starter.length<=5000)
   const taskId=run('INSERT INTO challenges(o,title,prompt,starter,language,created) VALUES(?,?,?,?,?,?)',o,str(b.title),str(b.prompt,5000),b.starter,b.language,now)
+  const opens=b.opens??null,closes=b.closes??null
+  for(const v of [opens,closes])check(v===null||Number.isSafeInteger(v)&&v>0&&v<=8640000000000000,'Invalid test time')
+  check(!closes||closes>Math.max(now,opens||0),'Close after the start time and current time.')
+  run('INSERT INTO coding_windows VALUES(?,?,?)',taskId,opens,closes)
   if(b.tests){
-   check(judging&&Array.isArray(b.tests)&&b.tests.length>=1&&b.tests.length<=10,'Enable judging and use 1 to 10 tests')
-   const cases=b.tests.map(({input,output})=>{
-    check(typeof input==='string'&&input.length<=4000&&typeof output==='string'&&output.length<=4000,'Each test needs input and output strings')
-    return {input,output}
-   })
+   check(judging)
+   const cases=validateTests(b.tests,check)
+   check(!localCollege||!b.reference||b.reference.length<=24000,'Reference code exceeds 24,000 characters.')
    run('INSERT INTO checks VALUES(?,?)',taskId,JSON.stringify(cases))
   }
   if(b.reference!==undefined&&b.reference!==''){
@@ -264,15 +389,23 @@ function api(action,b,token,res,auth,agent=''){
   return {}
  }
  if(['draft','turnin','review','task'].includes(action)){
-  const task=one('SELECT * FROM challenges WHERE o=? AND id=?',o,b.id)
+  const task=one('SELECT challenges.*,opens,closes FROM challenges LEFT JOIN coding_windows ON task=id WHERE o=? AND id=?',o,b.id)
   check(task)
+  const cases=JSON.parse(one('SELECT cases FROM checks WHERE task=?',task.id)?.cases||'[]')
+  task.examples=staff?cases:cases.filter(t=>t.sample)
+  task.testCount=cases.length
+  if(!staff){
+   check(!task.opens||now>=task.opens,'This coding test has not opened.')
+   if(action!=='task')check(!task.closes||now<task.closes,'This coding test is closed.')
+   if(localCollege&&cases.length&&action!=='task')check(b.source?.length<=24000,'Code exceeds 24,000 characters.')
+  }
   if(action==='task'){
    if(staff)return {
     task,
     reference:one('SELECT source,state,passed,total FROM reference_programs WHERE task=?',task.id),
     submissions:all('SELECT student,email,source,submitted,grade,feedback,state,passed,total FROM solutions JOIN users ON student=users.id LEFT JOIN jobs USING(task,student) WHERE task=? AND submitted IS NOT NULL ORDER BY submitted DESC',task.id)
    }
-   return {task,solution:one('SELECT * FROM solutions WHERE task=? AND student=?',task.id,u)}
+   return {task,verdict:localCollege?one('SELECT state,passed,total FROM jobs WHERE task=? AND student=?',task.id,u):undefined,solution:one('SELECT * FROM solutions WHERE task=? AND student=?',task.id,u)}
   }
   if(action==='review'){
    check(can('review')&&Number.isInteger(b.grade)&&b.grade>=0&&b.grade<=100)
@@ -298,33 +431,52 @@ function api(action,b,token,res,auth,agent=''){
   }
   return {revision:b.revision+1}
  }
+ const configFor=id=>JSON.parse(one('SELECT config FROM exam_settings WHERE e=?',id)?.config||'{}')
+ if(action==='monitor'||action==='admissions'){
+  check(can('publish')&&Number.isInteger(b.id))
+  const target=one('SELECT * FROM exams WHERE o=? AND id=?',o,b.id)
+  check(target)
+  const settings=configFor(target.id)
+  if(action==='admissions'){
+   check(typeof b.paused==='boolean')
+   settings.paused=b.paused
+   run('INSERT INTO exam_settings(e,config) VALUES(?,?) ON CONFLICT(e) DO UPDATE SET config=excluded.config',target.id,JSON.stringify(settings))
+   log((b.paused?'Paused':'Resumed')+' admissions for exam #'+target.id)
+  }
+  for(const a of all('SELECT * FROM attempts WHERE e=? AND deadline<=? AND score IS NULL',target.id,now))finish(a,JSON.parse(target.ids))
+  return roster(target,settings,all,now)
+ }
  if(action==='state'){
   for(const a of all('SELECT attempts.*,ids FROM attempts JOIN exams ON e=id WHERE o=? AND deadline<=? AND score IS NULL',o,now))finish(a,JSON.parse(a.ids))
   return {...me,orgs:all('SELECT id,name,kind FROM org JOIN member ON id=o WHERE u=? AND suspended=0',u),
    members:staff?all('SELECT u,email,role,suspended FROM member JOIN users ON id=u WHERE o=?',o):[],
-   now,judging,
+   now,judging,localCollege,managed,
    breakdown:all(`SELECT exams.id,title,count(score) AS completed,
-    round(avg(100.0*score/json_array_length(ids)),1) AS average,
+    CAST(round(avg(100.0*score/json_array_length(ids)),1) AS DOUBLE PRECISION) AS average,
     count(attempts.e)-count(score) AS active
-    FROM exams LEFT JOIN attempts ON attempts.e=exams.id AND (? OR attempts.u=?)
-    WHERE exams.o=? AND (? OR audience IS NULL OR ? IN (SELECT value FROM json_each(audience))) GROUP BY exams.id ORDER BY exams.id DESC`,+staff,u,o,+staff,u),
-   tasks:staff?all('SELECT id,title,language,count(submitted) AS total,count(grade) AS reviewed FROM challenges LEFT JOIN solutions ON task=id WHERE o=? GROUP BY id ORDER BY id DESC',o):
-    all('SELECT id,title,language,saved,submitted,grade FROM challenges LEFT JOIN solutions ON task=id AND student=? WHERE o=? ORDER BY id DESC',u,o),
+    FROM exams LEFT JOIN attempts ON attempts.e=exams.id AND (?=1 OR attempts.u=?)
+    WHERE exams.o=? AND (?=1 OR audience IS NULL OR ? IN (SELECT value FROM json_each(audience))) GROUP BY exams.id ORDER BY exams.id DESC`,+staff,u,o,+staff,u),
+   tasks:staff?all('SELECT id,title,language,(SELECT opens FROM coding_windows WHERE task=id) AS opens,(SELECT closes FROM coding_windows WHERE task=id) AS closes,count(submitted) AS total,count(grade) AS reviewed FROM challenges LEFT JOIN solutions ON task=id WHERE o=? GROUP BY id ORDER BY id DESC',o):
+    all('SELECT id,title,language,(SELECT opens FROM coding_windows WHERE task=id) AS opens,(SELECT closes FROM coding_windows WHERE task=id) AS closes,saved,submitted,grade FROM challenges LEFT JOIN solutions ON task=id AND student=? WHERE o=? ORDER BY id DESC',u,o),
    questions:staff?all('SELECT id,title,choices,key,previous FROM questions q WHERE o=? AND NOT EXISTS(SELECT 1 FROM questions WHERE previous=q.id) ORDER BY id DESC',o):[],
-   exams:all('SELECT id,title,minutes,opens,closes,json_array_length(ids) AS total,deadline,score FROM exams LEFT JOIN attempts ON e=id AND u=? WHERE o=? AND (? OR audience IS NULL OR ? IN (SELECT value FROM json_each(audience))) ORDER BY id DESC',u,o,+staff,u),
-   results:all('SELECT email,title,score,json_array_length(ids) AS total FROM attempts JOIN exams ON exams.id=e JOIN users ON users.id=u WHERE o=? AND score IS NOT NULL AND (? OR u=?) ORDER BY deadline DESC',o,+staff,u)}
+   exams:all('SELECT id,title,minutes,opens,closes,json_array_length(ids) AS total,deadline,score,(SELECT config FROM exam_settings WHERE e=exams.id) AS settings FROM exams LEFT JOIN attempts ON e=id AND u=? WHERE o=? AND (?=1 OR audience IS NULL OR ? IN (SELECT value FROM json_each(audience))) ORDER BY id DESC',u,o,+staff,u).map(({settings,...x})=>({...x,...JSON.parse(settings||'{}')})),
+   results:all('SELECT email,title,score,json_array_length(ids) AS total FROM attempts JOIN exams ON exams.id=e JOIN users ON users.id=u WHERE o=? AND score IS NOT NULL AND (?=1 OR u=?) ORDER BY deadline DESC',o,+staff,u)}
  }
  check(can('attempt')&&['start','save','submit'].includes(action))
  const exam=one('SELECT * FROM exams WHERE id=? AND o=?',b.id,o)
  check(exam&&(!exam.audience||JSON.parse(exam.audience).includes(u)))
  const ids=JSON.parse(exam.ids)
+ const settings=action==='start'?configFor(exam.id):{}
  if(action==='start'){
+  check(!settings.paused||one('SELECT 1 FROM attempts WHERE e=? AND u=?',exam.id,u),'New attempts are paused')
   check((!exam.opens||now>=exam.opens)&&(!exam.closes||now<exam.closes),'Outside the assessment window')
-  run('INSERT OR IGNORE INTO attempts(e,u,deadline) VALUES(?,?,?)',exam.id,u,Math.min(now+exam.minutes*60000,exam.closes??Infinity))
+  if(!one('SELECT 1 FROM attempts WHERE e=? AND u=?',exam.id,u))log('Started assessment')
+  run('INSERT INTO attempts(e,u,deadline) VALUES(?,?,?) ON CONFLICT(e,u) DO NOTHING',exam.id,u,Math.min(now+exam.minutes*60000,exam.closes??Infinity))
  }
  const a=one('SELECT * FROM attempts WHERE e=? AND u=?',exam.id,u)
  check(a)
  if(a.score!==null)return {score:a.score}
+ if(action==='submit'&&now<a.deadline)log('Submitted assessment')
  if(now>=a.deadline||action==='submit')return {score:finish(a,ids)}
  const answers=JSON.parse(a.answers)
  if(action==='save'){
@@ -333,7 +485,7 @@ function api(action,b,token,res,auth,agent=''){
   run('UPDATE attempts SET answers=? WHERE e=? AND u=?',JSON.stringify(answers),exam.id,u)
   return {}
  }
- return {answers,left:a.deadline-now,questions:ids.map(id=>{const q=question(id);return {id,title:q.title,choices:JSON.parse(q.choices)}})}
+ return {answers,left:a.deadline-now,questions:paper(exam.id,ids,settings,u).map(({id,section})=>{const q=question(id);return {id,section,title:q.title,choices:JSON.parse(q.choices)}})}
 }
 const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,res)=>{
  let auditUser=null
@@ -351,9 +503,16 @@ const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,
   }
   if(req.method==='GET'&&req.url==='/auth-config'){
    res.setHeader('Content-Type','application/json')
-   return res.end(JSON.stringify({firebase,emailEnabled,mfaAvailable}))
+   return res.end(JSON.stringify({firebase,emailEnabled,mfaAvailable,managed}))
   }
-  const mime={'/account.js':'text/javascript','/account.css':'text/css','/firebase-client.js':'text/javascript','/identity/social.svg':'image/svg+xml','/experience.js':'text/javascript','/studio.css':'text/css','/':'text/html','/app.js':'text/javascript','/coding.js':'text/javascript','/practice.js':'text/javascript','/brand.svg':'image/svg+xml','/style.css':'text/css','/design.css':'text/css'}
+  if(req.method==='GET'&&req.url==='/syntax.js'){
+   res.setHeader('Content-Type','text/javascript; charset=utf-8')
+   const parts=['core','clike','python','c','cpp','java','javascript']
+   return res.end(['/*'+file('../../node_modules/prismjs/LICENSE')+'*/','window.Prism={manual:true}',
+    ...parts.map(name=>file('../../node_modules/prismjs/components/prism-'+name+'.min.js')),
+    file('../web/highlight.js')].join('\n;\n'))
+  }
+  const mime={'/exams.js':'text/javascript','/exams.css':'text/css','/admin.js':'text/javascript','/admin.css':'text/css','/runner.js':'text/javascript','/account.js':'text/javascript','/account.css':'text/css','/firebase-client.js':'text/javascript','/identity/social.svg':'image/svg+xml','/experience.js':'text/javascript','/studio.css':'text/css','/':'text/html','/app.js':'text/javascript','/coding.js':'text/javascript','/practice.js':'text/javascript','/brand.svg':'image/svg+xml','/style.css':'text/css','/design.css':'text/css'}
   if(Object.hasOwn(mime,req.url)){
    res.setHeader('Content-Type',mime[req.url]+'; charset=utf-8')
    return res.end(file('../web'+(req.url==='/'?'/index.html':req.url)))
@@ -406,7 +565,7 @@ const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,
    const email=identity?.email||auth?.user?.email||one('SELECT email FROM users WHERE id=?',before?.u??null)?.email
    if(email)notify(email,event,event+'. If this was unexpected, review your account security immediately.')
   }
-  res.end(JSON.stringify(data))
+  res.end(JSON.stringify(action==='trial'&&data.tests?await trial(data):action==='practice-run'&&data.run?await runPractice(body):data))
  }catch(e){
   if(db.isTransaction)db.exec('ROLLBACK')
   res.removeHeader('Set-Cookie')
@@ -435,8 +594,14 @@ server.on('error',error=>{
  if(!server.listening)db.close()
 })
 server.once('listening',()=>{
+ const expiry=setInterval(()=>{try{queue.expire()}catch{console.error('Practice queue expiry failed')}},60000).unref()
+ server.once('close',()=>clearInterval(expiry))
+ if(localCollege)server.once('close',startCollegeJudge(db))
+ if(backend==='local'&&!container)server.once('close',startJudge(db,'local',localCase))
  host='127.0.0.1:'+server.address().port
  console.log('http://'+host)
 })
 listen()
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>server.close(()=>db.close()))
+
+export {server,db}

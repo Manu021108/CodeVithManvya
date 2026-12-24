@@ -1,3 +1,4 @@
+import {setupRunner} from './runner.js'
 export async function practice(box,state,request,esc,assign){
  box.innerHTML='<p role="status">Loading exercises…</p>'
  const {items,history}=await request('library')
@@ -68,25 +69,35 @@ export async function practice(box,state,request,esc,assign){
   box.append(pane)
   const format='Read one line of 1 to 100,000 space-separated integers from -100 to 100. Print one integer.'
   const prompt=x.prompt+'\n\n'+format+'\n'+x.samples.map(s=>'Input: '+s.input+'\nOutput: '+s.output).join('\n')
-  pane.innerHTML=`<button id="return">&larr; Problem library</button><div class="split"><article>
+  pane.innerHTML=`<button id="return">&larr; Problem library</button><div class="split lab"><article>
   <small>${esc(x.topic)} / ${x.difficulty}</small><h2>${esc(x.title)}</h2><p>${esc(x.prompt)}</p><p>${format}</p>
   <h3>Examples</h3>${x.samples.map(s=>'<pre>'+esc(s.input)+'  →  '+esc(s.output)+'</pre>').join('')}
   <details><summary>Hint</summary>${esc(x.pattern)}</details><details><summary>Approach</summary>${esc(x.hint)}<p>Time O(${x.time}) &middot; Space O(${x.space})</p></details>
   ${staff?'<button id="assign">Create coding assignment</button>':''}</article>
-  <form><label>JavaScript draft<textarea class="editor" name="source" rows="12" maxlength="24000" spellcheck="false"></textarea></label>
-  <p>Private workspace. Drafts are saved as text and do not run here.</p>
+  <form>
+  <div class="runbar"><select id="language" aria-label="Language"></select>
+  <button type="button" id="runCode" title="Ctrl + Enter">▶ Run</button>
+  <button type="button" id="testCode" class="primary" title="Ctrl + Shift + Enter">Run tests</button>
+  <button type="button" id="submitCode" class="primary">Submit</button></div>
+  <div role="status" id="judgement"></div>
+  <label><textarea class="editor" name="source" rows="12" maxlength="24000" spellcheck="false"></textarea></label>
+  <div class="console">
+  <label>Custom input<textarea id="stdin" rows="2" maxlength="16000" spellcheck="false"></textarea></label>
+  <div><strong>Results</strong><pre id="runResult" role="status">Run uses your input. Run tests checks all problem examples.</pre></div></div>
   <label>Revision notes<textarea name="notes" rows="3" maxlength="3000"></textarea></label>
   <label>My progress<select name="stage">${options(['Studying','Review','Practised'])}</select></label>
   <label><input type="checkbox" name="star"> Bookmark</label><button class="primary">Save progress</button><output role="status"></output></form></div>`
   const f=pane.querySelector('form'),e=f.elements
-  e.source.value=draft.revision?draft.source:"const a = require('node:fs').readFileSync(0,'utf8').trim().split(/\\s+/).map(Number)\n"
+  const pack=setupRunner(f,x,draft,request)
   e.notes.value=draft.notes
   e.star.checked=!!draft.star
   if(draft.revision)e.stage.value=draft.stage
   f.oninput=()=>{f.dataset.dirty='true';f.querySelector('output').textContent='Unsaved edits'}
   f.onsubmit=async event=>{
    event.preventDefault()
-   const data={id:x.id,source:e.source.value,notes:e.notes.value,star:e.star.checked,stage:e.stage.value,revision:draft.revision}
+   const source=pack()
+   if(source.length>24000){f.querySelector('output').textContent='Combined drafts exceed the 24,000 character save limit.';return}
+   const data={id:x.id,source,notes:e.notes.value,star:e.star.checked,stage:e.stage.value,revision:draft.revision}
    const output=f.querySelector('output')
    output.textContent='Saving…'
    const result=await request('study',data)

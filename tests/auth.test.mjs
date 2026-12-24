@@ -13,10 +13,10 @@ import {setTimeout as delay} from 'node:timers/promises'
 const pass='only-for-this-test'
 const env={...process.env,MFA_KEY:randomBytes(32).toString('base64')}
 for(const name of Object.keys(env))if(/^(SMTP|FIREBASE|APP_ORIGIN|GOOGLE_APPLICATION|NODE_ENV)/.test(name))delete env[name]
-async function setup(t,port,smtp=false){
+async function setup(t,port,smtp=false,platform=''){
  const base='http://127.0.0.1:'+port
  const messages=[]
- const settings={...env,PORT:port}
+ const settings={...env,PORT:port,PLATFORM_ADMIN_EMAIL:platform}
  if(smtp){
   const mail=new SMTPServer({disabledCommands:['AUTH','STARTTLS'],authOptional:true,logger:false,onData(stream,session,cb){
    let data=''
@@ -156,4 +156,25 @@ test('authentication throttles and suspicious activity history',async t=>{
  for(let i=0;i<11;i++)await a('login',{pass:'invalid password'},400)
  await a('login',{},429)
  assert.ok((await a('security-events')).some(x=>x.event.includes('Repeated')))
+})
+test('managed colleges require an invitation and delegate student enrollment',async t=>{
+ const {client}=await setup(t,3286,true,'owner@example.test')
+ const owner=client('owner@example.test'),principal=client('college@example.test'),student=client('learner@example.test')
+ await owner('register',{kind:'Personal',proof:await owner.proof('verify')})
+ await owner('state')
+ const invite=await owner('provision',{kind:'Institute',org:'North College',recipient:'college@example.test'})
+ const workspace=(await owner('state')).o
+ const proof=await principal.proof('verify')
+ await principal('register',{kind:'Institute',org:'Self service',proof},400)
+ await principal('register',{invite:invite.code,proof})
+ assert.equal((await principal('state')).role,'Administrator')
+ await principal('directory',{},400)
+ await principal('invite',{role:'Administrator',recipient:'other@example.test'},400)
+ const codes=await principal('invite-students',{emails:['learner@example.test','LEARNER@example.test','college@example.test']})
+ assert.equal(codes.length,2)
+ assert.ok(codes[1].existing)
+ await student('register',{invite:codes[0].code,proof:await student.proof('verify')})
+ assert.equal((await student('state')).o,workspace)
+ await student('invite-students',{emails:['other@example.test']},400)
+ assert.equal((await owner('directory')).find(x=>x.id===workspace).students,1)
 })

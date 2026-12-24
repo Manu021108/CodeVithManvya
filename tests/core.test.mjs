@@ -40,10 +40,21 @@ test('upgrade preserves legacy sessions and invitations with separate references
 })
 test('organization, permissions, assessment and recovery',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'cv-')),DB=join(dir,'test.sqlite')
+ let shared
+ if(process.env.TEST_POSTGRES==='yes'){
+  delete process.env.DATABASE_URL
+  Object.assign(process.env,{PRACTICE_JUDGE:'local',PGLITE_DIR:join(dir,'pg'),PORT:'3189',ENABLE_JUDGING:'yes'})
+  execFileSync(process.execPath,['scripts/migrate-postgres.mjs','--empty'])
+  const app=await import('../apps/api/server.mjs')
+  shared=app.db
+  t.after(async()=>{await new Promise(resolve=>app.server.close(resolve));shared.close();rmSync(dir,{recursive:true})})
+  if(!app.server.listening)await once(app.server,'listening')
+ }else{
  const child=spawn(process.execPath,['apps/api/server.mjs'],{env:{...process.env,PORT:'3189',DB,ENABLE_JUDGING:'yes'}})
  child.stderr.pipe(process.stderr)
  t.after(async()=>{if(child.exitCode===null){child.kill();await once(child,'exit')}rmSync(dir,{recursive:true})})
  await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Server startup failed')})])
+ }
  const origin='http://127.0.0.1:3189'
  for(const asset of ['/','/style.css','/app.js','/coding.js']){
   const r=await fetch(origin+asset)
@@ -63,6 +74,15 @@ test('organization, permissions, assessment and recovery',async t=>{
  }
  const a=client('owner'),b=client('other'),s=client('student'),f=client('trainer')
  for(const c of [a,b]){await c('register',{org:'Test'});await c('state')}
+ if(shared){
+  const {submissions}=await import('../apps/execution-orchestrator/submissions.mjs')
+  const id='closest-balance'
+  const job=await a('practice-submit',{id,language:'Python',source:'print(1)'})
+  assert.equal(job.state,'queued')
+  assert.equal((await b('practice-status',{id})).latest,null)
+  await submissions(shared).next('local',async()=>'Wrong answer')
+  assert.equal((await a('practice-status',{id})).latest.verdict,'Wrong answer')
+ }
  const invite=async role=>(await a('invite',{role})).code
  const code=await invite('Student')
  await s('register',{invite:code});await s('state')
@@ -130,8 +150,8 @@ test('organization, permissions, assessment and recovery',async t=>{
  await b('start',{id:1},400)
  await b('switch',{id:1});await b('state')
  await b('start',{id:1})
- const db=new DatabaseSync(DB)
- db.exec('UPDATE attempts SET deadline=1');db.close()
+ const db=shared??new DatabaseSync(DB)
+ db.exec('UPDATE attempts SET deadline=1');if(!shared)db.close()
  assert.equal((await b('save',{id:1,q:1,value:0})).score,0)
  assert.equal((await s('state')).questions.length,0)
  const x=await s('start',{id:1})
@@ -166,21 +186,22 @@ test('organization, permissions, assessment and recovery',async t=>{
   task.reference='print(len(input().split("-")[-1]))'
   await f('challenge',{...task,reference:'x'.repeat(30001)},400)
   await f('challenge',task)
-  assert.equal((await f('task',{id:1})).reference.source,task.reference)
-  assert.equal((await s('task',{id:1})).reference,undefined)
+  const id=(await f('state')).tasks[0].id
+  assert.equal((await f('task',{id})).reference.source,task.reference)
+  assert.equal((await s('task',{id})).reference,undefined)
   assert.ok(!JSON.stringify(await s('state')).includes('reference'))
-  const draft={id:1,source:'print(3)',revision:0}
+  const draft={id,source:'print(3)',revision:0}
   await s('draft',draft)
   await s('draft',draft,400)
-  assert.equal((await s('task',{id:1})).solution.source,draft.source)
-  assert.equal((await f('task',{id:1})).submissions.length,0)
-  assert.equal((await b('task',{id:1})).solution,undefined)
+  assert.equal((await s('task',{id})).solution.source,draft.source)
+  assert.equal((await f('task',{id})).submissions.length,0)
+  assert.equal((await b('task',{id})).solution,undefined)
   await b('switch',{id:2});await b('state')
-  await b('task',{id:1},400)
+  await b('task',{id},400)
   assert.equal((await b('state')).tasks.length,0)
   await s('turnin',{...draft,revision:1})
-  assert.ok(!JSON.stringify(await s('task',{id:1})).includes('private-123'))
-  const queue=new DatabaseSync(DB)
+  assert.ok(!JSON.stringify(await s('task',{id})).includes('private-123'))
+  const queue=shared??new DatabaseSync(DB)
   try{
    assert.throws(()=>judgeClient({JUDGE_URL:'https://judge.invalid'}))
    const requests=[]
@@ -196,24 +217,24 @@ test('organization, permissions, assessment and recovery',async t=>{
    assert.equal(requests.length,2)
    assert.equal(await processNext(queue,judge,true),true)
    assert.equal(Buffer.from(JSON.parse(requests[2].opts.body).source_code,'base64').toString(),task.reference)
-   assert.equal((await a('task',{id:1})).reference.passed,1)
-   assert.equal((await s('task',{id:1})).reference,undefined)
+   assert.equal((await a('task',{id})).reference.passed,1)
+   assert.equal((await s('task',{id})).reference,undefined)
    const body=JSON.parse(requests[0].opts.body)
    assert.equal(body.enable_network,false)
    assert.equal(Buffer.from(body.stdin,'base64').toString(),'private-123')
-   assert.equal((await f('task',{id:1})).submissions[0].passed,1)
-   assert.ok(!JSON.stringify(await s('task',{id:1})).includes('passed'))
-  }finally{queue.close()}
+   assert.equal((await f('task',{id})).submissions[0].passed,1)
+   assert.ok(!JSON.stringify(await s('task',{id})).includes('passed'))
+  }finally{if(!shared)queue.close()}
   await s('draft',{...draft,revision:2},400)
-  const [sub]=(await f('task',{id:1})).submissions
+  const [sub]=(await f('task',{id})).submissions
   assert.equal(sub.source,draft.source)
-  const grade={id:1,student:sub.student,grade:85,feedback:'Add input handling'}
+  const grade={id,student:sub.student,grade:85,feedback:'Add input handling'}
   await s('review',grade,400)
   await b('review',grade,400)
   await f('review',{...grade,grade:101},400)
   await f('review',grade)
   await a('review',grade,400)
-  assert.equal((await s('task',{id:1})).solution.feedback,grade.feedback)
+  assert.equal((await s('task',{id})).solution.feedback,grade.feedback)
   assert.equal((await s('state')).tasks[0].grade,85)
  })
  await t.test('audience restriction covers listings, reports and direct attempts',async()=>{
@@ -260,7 +281,7 @@ test('organization, permissions, assessment and recovery',async t=>{
   await other('login',{pass:next})
   assert.equal((await a('state')).role,'Owner')
  })
- await t.test('online snapshot restores submissions without restoring credentials for sessions',()=>{
+ if(!shared)await t.test('online snapshot restores submissions without restoring credentials for sessions',()=>{
   const out=join(dir,'snapshot.sqlite'),restored=join(dir,'recovered.sqlite')
   const copy=(...args)=>execFileSync(process.execPath,['scripts/backup.mjs',...args],{stdio:'pipe'})
   copy('backup',DB,out)

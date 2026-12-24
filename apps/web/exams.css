@@ -1,0 +1,21 @@
+﻿.examStudio{max-width:960px;margin:auto}
+.examTabs,.examFooter,#sections{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0}
+#builder{display:grid;gap:18px;max-width:none;padding:0;background:none;border:none}
+#builder[hidden]{display:none}
+.examBlock,.examIntro,.examFooter,#live{padding:clamp(16px,3vw,30px);min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+.examIntro{background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--accent) 15%,transparent),transparent 70%),var(--card)}
+#builder small{color:var(--accent);font-weight:700;letter-spacing:.12em}
+.examGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#builder textarea{display:block;width:100%;margin-top:8px;border:1px solid var(--line);background:var(--bg);border-radius:10px;resize:vertical;font:inherit;color:inherit;padding:12px}
+.examBank,#audience{max-height:290px;overflow:auto}
+.examBank label{padding:12px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;overflow-wrap:anywhere}
+.examBank label:has(:checked),#sections span{background:color-mix(in srgb,var(--accent) 9%,transparent);border-color:var(--accent)}
+#sections span{padding:6px 10px;border-radius:12px;font-size:14px}
+#builder .examFooter{position:sticky;bottom:8px;justify-content:space-between;box-shadow:0 10px 30px #0002;margin:0;padding:16px}
+#builder .examFooter button{width:auto;margin:0}
+#builder button:disabled{opacity:.55;cursor:default}
+#live select{width:100%;display:block;margin-top:8px}
+#roster .consoleList{margin-top:18px;overflow:auto}
+.examNotes{white-space:pre-wrap;overflow-wrap:anywhere}
+.examSection{color:var(--accent);font-size:14px}
+@media(max-width:620px){.examGrid{grid-template-columns:1fr;gap:0}#builder .examFooter{position:static}.examTabs button{flex:1}}

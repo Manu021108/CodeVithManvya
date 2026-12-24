@@ -1,4 +1,7 @@
+import {liveCode} from './syntax.js'
 const iconPaths={
+ Platform:'M3 21h18M5 21V8h14v13M3 8l9-5 9 5H3M9 12v5m6-5v5',
+ Engagement:'M4 20V10m8 10V4m8 16v-7',
  Overview:'M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z',
  Practice:'M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 6v15',
  Coding:'m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18',
@@ -25,14 +28,14 @@ export function landing(main,tools,auth){
  <p>How much initial charge keeps the battery from falling below zero?</p>
  <div id="plot"></div><div id="steps" aria-label="Sequence steps"></div>
  <div class="answer"><span id="trace" aria-live="polite"></span><button id="step">Next step &rarr;</button></div></div></section></section>
- <section id="institutes"><small>ONE WORKSPACE FOR EACH ROLE</small><h2>Where do you want to begin?</h2>
+ <section id="institutes"><small>ONE WORKSPACE FOR EACH ROLE</small><h2>Where do you want to begin?</h2><p>Already registered for practice? <button id="institutionLogin">Sign in to your institution</button></p>
  <div class="paths">${[['Personal','Practice','Study independently','Find a pattern, explore company-oriented study tracks and keep a private revision list.'],['Tutor','Coding','Teach a cohort','Turn a practice exercise into a coding assignment and return feedback on submissions.'],['Institute','Members','Run assessments','Invite trainers, schedule tests for selected students and export scores.']].map(([kind,i,title,desc])=>`<article>${icon(i)}<h3>${title}</h3><p>${desc}</p><button data-kind="${kind}">${kind==='Personal'?'Student':kind} setup ${icon('arrow')}</button></article>`).join('')}</div></section>
  <section class="faq"><h2>Before you start</h2><details><summary>Can I join an existing class?</summary>Choose Get started and enter the invitation code your instructor shared. Existing users can join from Workspace.</details>
  <details><summary>How are assignments marked?</summary>Teachers review code and release feedback. Multiple-choice tests are scored automatically. The practice editor saves drafts without running them.</details>
  <details><summary>What is included in this preview?</summary>This local evaluation has no paid plans. Practice problems are previews. Mission labs and verified skill passports are not available yet.</details>
  <button class="primary" id="begin">Create a workspace</button></section>`
  const find=id=>document.getElementById(id)
- find('signin').onclick=()=>auth(false)
+ find('institutionLogin').onclick=find('signin').onclick=()=>auth(false)
  find('toggle').onclick=find('begin').onclick=()=>auth(true)
  find('start').onclick=()=>auth(true,'Personal')
  main.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>auth(true,b.dataset.kind))
@@ -75,7 +78,9 @@ export function enhanceEditor(box,editor){
   const before=editor.value.slice(0,editor.selectionStart)
   bar.querySelector('span').textContent='Ln '+before.split('\n').length+' · Col '+(before.length-before.lastIndexOf('\n'))
  }
+ const highlight=liveCode(editor,lines)
  const update=()=>{
+  highlight()
   gutter.textContent=editor.value.split('\n').map((_,i)=>i+1).join('\n')
   track()
  }

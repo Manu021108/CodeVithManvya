@@ -64,7 +64,7 @@ export function security({db,one,run,all}){
  function throttle(label,value,max,ms=600000){
   const now=Date.now()
   run('DELETE FROM throttles WHERE until_ms<=?',now)
-  const row=one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',digest(label+':'+value),now+ms)
+  const row=one('INSERT INTO throttles VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=throttles.hits+1 RETURNING hits',digest(label+':'+value),now+ms)
   requireThat(row.hits<=max,'Too many attempts. Please try again later.')
   return row.hits
  }
@@ -174,7 +174,7 @@ export function security({db,one,run,all}){
   if(auth.sent)return {sent:true}
   const {user,encoded,email}=auth
   if(action==='register')return null
-  requireThat(user&&one('SELECT 1 FROM users WHERE id=? AND pass=? AND mfa IS ? AND deleting IS ?',user.id,user.pass,user.mfa,user.deleting),'Invalid or expired credentials')
+  requireThat(user&&one('SELECT 1 FROM users WHERE id=? AND pass=? AND mfa IS NOT DISTINCT FROM ? AND deleting IS NOT DISTINCT FROM ?',user.id,user.pass,user.mfa,user.deleting),'Invalid or expired credentials')
   const current=one('SELECT * FROM users WHERE id=?',user.id)
   const u=user.id
   if(action==='restore'){
@@ -207,7 +207,7 @@ export function security({db,one,run,all}){
   }
   requireThat(one('SELECT 1 FROM sessions JOIN member USING(o,u) WHERE token=? AND u=? AND o=? AND expires>? AND seen>? AND suspended=0',sid,u,b.workspace,now,now-1800000))
   if(action==='mfa-start'){
-   run('INSERT OR REPLACE INTO enroll VALUES(?,?,?,?)',u,sid,seal(auth.secret,u),now+600000)
+   run('INSERT INTO enroll VALUES(?,?,?,?) ON CONFLICT(u) DO UPDATE SET session=excluded.session,secret=excluded.secret,expiry=excluded.expiry',u,sid,seal(auth.secret,u),now+600000)
    return {secret:auth.secret,image:auth.image}
   }
   if(action==='delete-account'){
@@ -246,7 +246,7 @@ export function security({db,one,run,all}){
    run('DELETE FROM proofs WHERE expiry<=?',now)
    for(const {id,email} of all('SELECT id,email FROM users WHERE deleting<=? AND NOT EXISTS(SELECT 1 FROM federated WHERE u=users.id)',now)){
     revoke(id)
-    for(const table of ['recovery','federated','practice'])run('DELETE FROM '+table+' WHERE u=?',id)
+    for(const table of ['recovery','federated','practice','practice_submissions'])run('DELETE FROM '+table+' WHERE u=?',id)
     run('DELETE FROM invites WHERE recipient=?',email)
     run('UPDATE member SET suspended=1 WHERE u=?',id)
     run("UPDATE solutions SET source='' WHERE student=?",id)

@@ -136,3 +136,46 @@ progress,input[type=range]{accent-color:var(--accent)}
 @media(prefers-reduced-motion:no-preference){.boot img{animation:pulse 1s infinite alternate}@keyframes pulse{to{opacity:.5}}}
 @media(max-width:800px){.demo:before{inset:-10px}.toolbar{gap:5px}.toolbar span{max-width:100%}}
 @media(max-width:650px){main:has(.studio)>small,main:has(.studio)>h2{display:none}nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-bottom:8px;margin-bottom:10px}nav button{justify-content:center;padding-inline:2px;font-size:12px}.studio{margin:12px 0}.studio article h2{margin-bottom:10px}.codebar{margin-top:14px}#network{display:inline}.sticky{gap:6px;flex-wrap:wrap;padding-block:8px}#track>div{min-width:0}}
+
+/* Practice workspace */
+.lab.studio{--split:48%;gap:18px;align-items:start;margin-top:14px}
+.lab article,.lab form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:0;max-width:none}
+.lab article pre,.lab #runResult{resize:none;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 var(--mono);padding:12px}
+.lab article h2{font-size:clamp(22px,2vw,32px);line-height:1.25;margin:12px 0}
+.lab article input[type=range]{display:none}
+.lab form{padding:14px}
+.lab .runbar,.lab .codebar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lab form .runbar button,.lab form .runbar select,.lab form .codebar button{width:auto;margin:0;min-height:32px;padding:6px 10px;font-size:14px}
+.lab .runbar select{margin-right:auto!important;flex:1;max-width:180px}
+.lab .codebar{border:0;padding:8px 0;margin:0}
+.lab .codebar strong{display:none}
+.lab form label:has(.codebox){margin:0}
+.lab .codebox textarea.editor{height:clamp(245px,34vh,530px);resize:vertical}
+.lab.focused .codebox textarea.editor{height:56vh}
+.lab .console{display:grid;grid-template-columns:minmax(100px,35%) minmax(0,1fr);gap:12px;margin:14px 0;border-bottom:1px solid var(--line);padding-bottom:12px}
+.lab .console>*{min-width:0;font-size:14px;font-weight:600;margin:0}
+.lab #stdin,.lab #runResult{display:block;width:100%;margin:6px 0 0;padding:9px;background:var(--bg);font:13px/1.5 var(--mono);min-height:84px;max-height:290px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.lab #runResult>div{padding:7px 0;margin-top:6px;border-top:1px solid var(--line)}
+.lab .success{color:var(--accent)}
+.lab .failed{color:#ff938a}
+.light .lab .failed{color:#ad2a23}
+body:has(.lab) main{max-width:none}
+body:has(.lab) #body{max-width:none}
+@media(min-width:961px){.lab.studio:not(.focused){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}}
+@media(max-width:960px){.lab.studio{display:block}.lab article{margin-bottom:12px}}
+@media(max-width:540px){.lab .console{display:block}.lab .console label{margin-bottom:10px}.lab form{padding:10px}.lab .codebar span{width:100%}}
+.codebox{position:relative}
+.codebox textarea.editor,.codebox .syntaxView pre{font-variant-ligatures:none;letter-spacing:normal;text-transform:none;word-spacing:normal;text-indent:0;tab-size:4;white-space:pre;text-align:left;direction:ltr}
+.codebox .syntaxView{position:absolute;grid-column:2;inset:0;overflow:hidden;pointer-events:none;display:none}
+.codebox.highlighted .syntaxView{display:block}
+.codebox .syntaxView pre{height:auto;width:max-content;contain:none;border:0;color:#e0edff;overflow:visible}
+.codebox.highlighted textarea.editor{position:relative;z-index:1;background:transparent;color:transparent;caret-color:#fff}
+.codebox.highlighted textarea.editor::selection{background:#457ed580;color:transparent}
+.syntaxView .comment{color:#95acc3}
+.syntaxView :is(.keyword,.atrule){color:#d6a2ff}
+.syntaxView :is(.string,.char,.template-string){color:#a6e69b}
+.syntaxView :is(.number,.boolean,.constant){color:#ffb87a}
+.syntaxView :is(.function,.builtin,.class-name){color:#6ad9ff}
+.syntaxView :is(.operator,.directive,.macro){color:#ff94b0}
+.syntaxView .punctuation{color:#c6d9ef}
+@media(forced-colors:active){.codebox.highlighted .syntaxView{display:none}.codebox.highlighted textarea.editor{color:CanvasText;caret-color:auto}}
